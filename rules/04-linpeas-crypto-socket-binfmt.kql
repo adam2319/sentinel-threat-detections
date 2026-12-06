@@ -1,0 +1,30 @@
+// Title: AF_ALG Crypto Socket & binfmt_misc Automount (linpeas.sh Enumeration)
+// Description: Correlates kernel cryptographic socket registration (protocol family 38) with systemd binfmt_misc automount triggered by the 'find' command within 5 minutes on the same host.
+// MITRE ATT&CK: T1082 (System Information Discovery)
+// Data Source: Syslog (kern, systemd)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Ensure the inline ago(1h) filters are equal to or greater than your rule lookup window.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+
+let CryptoSocket = Syslog
+    | where TimeGenerated > ago(1h)
+    | where Facility == "kern" and SyslogMessage has "NET: Registered protocol family 38"
+    | project Computer, CryptoTime = TimeGenerated;
+let BinfmtAutomount = Syslog
+    | where TimeGenerated > ago(1h)
+    | where ProcessName == "systemd"
+    | where SyslogMessage has_all ("proc-sys-fs-binfmt_misc.automount", "triggered by", "(find)")
+    | project Computer, MountTime = TimeGenerated, SyslogMessage;
+CryptoSocket
+| join kind=inner BinfmtAutomount on Computer
+| where abs(datetime_diff('second', CryptoTime, MountTime)) <= 300
+| project
+    Computer,
+    CryptoTime,
+    MountTime,
+    TimeDiffSeconds = abs(datetime_diff('second', CryptoTime, MountTime)),
+    SyslogMessage

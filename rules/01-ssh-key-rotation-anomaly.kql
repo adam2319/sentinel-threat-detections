@@ -1,0 +1,26 @@
+// Title: SSH Public Key Rotation / Multiple Keys Used on Same Account
+// Description: Extracts usernames, source IPs, key types, and SHA256 fingerprints from successful SSH public key logins and alerts if at least 2 distinct keys are used for the same account within 2 hours.
+// MITRE ATT&CK: T1098.004 (Account Manipulation: SSH Authorized Keys)
+// Data Source: Syslog (sshd)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 15 minutes | Lookup data from the last: 2 hours (aligned with ago(2h))
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * Account (Name)              -> TargetUser
+//     * IP (Address)                -> SourceIP
+
+Syslog
+| where TimeGenerated > ago(2h)
+| where ProcessName == "sshd"
+| where SyslogMessage has "Accepted publickey for"
+| parse SyslogMessage with "Accepted publickey for " TargetUser " from " SourceIP " port " * " ssh2: " KeyType " " KeyFingerprint
+| summarize
+    DistinctKeyCount = dcount(KeyFingerprint),
+    KeyTypes = make_set(KeyType),
+    Fingerprints = make_set(KeyFingerprint),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated)
+    by Computer, TargetUser, SourceIP
+| where DistinctKeyCount >= 2

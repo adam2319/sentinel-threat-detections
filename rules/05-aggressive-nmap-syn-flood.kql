@@ -1,0 +1,21 @@
+// Title: Aggressive Port Scan Detection via Kernel SYN-Flood Warnings
+// Description: Extracts targeted ports from kernel SYN flooding warnings and alerts when at least 2 distinct ports are hit within a 15-second window on the same host.
+// MITRE ATT&CK: T1046 (Network Service Discovery)
+// Data Source: Syslog (kern)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 10 minutes
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+
+Syslog
+| where Facility == "kern"
+| where SyslogMessage has "TCP: request_sock_TCP: Possible SYN flooding on port"
+| parse SyslogMessage with * "Possible SYN flooding on port " DestinationPort "." *
+| summarize
+    DistinctPortsCount = dcount(DestinationPort),
+    TargetedPorts = make_set(DestinationPort),
+    EventCount = count()
+    by Computer, bin(TimeGenerated, 15s)
+| where DistinctPortsCount >= 2

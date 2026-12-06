@@ -1,0 +1,30 @@
+// Title: Non-Interactive Crontab Overwrite (crontab -)
+// Description: Identifies crontab REPLACE events that were not preceded by an interactive BEGIN EDIT session under the same ProcessID, indicating automated or script-based persistence.
+// MITRE ATT&CK: T1053.003 (Scheduled Task/Job: Cron)
+// Data Source: Syslog (crontab)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Adjust the inline ago(1h) filters below to ago(15m) when using a 15-minute lookup window to prevent duplicate alerts.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * Account (Name)              -> TargetUser
+//     * Account (Name)              -> ModifiedUser (Optional)
+
+let InteractiveEdits = Syslog
+    | where TimeGenerated > ago(1h)
+    | where ProcessName == "crontab" and SyslogMessage has "BEGIN EDIT"
+    | project Computer, ProcessID;
+Syslog
+| where TimeGenerated > ago(1h)
+| where ProcessName == "crontab" and SyslogMessage has "REPLACE"
+| join kind=leftanti InteractiveEdits on Computer, ProcessID
+| parse SyslogMessage with "(" TargetUser ") REPLACE (" ModifiedUser ")"
+| project
+    TimeGenerated,
+    Computer,
+    ProcessID,
+    TargetUser,
+    ModifiedUser,
+    SyslogMessage

@@ -1,0 +1,22 @@
+// Title: Failed Privilege Escalation Attempts via Sudo (incl. CVE-2019-14287)
+// Description: Monitors sudo authorization errors, unauthorized sudoers usage, and CVE-2019-14287 (unknown user: #-1) exploitation attempts.
+// MITRE ATT&CK: T1548.003 (Abuse Elevation Control Mechanism: Sudo and Sudo Caching)
+// Data Source: Syslog (sudo)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 10 minutes
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * Account (Name)              -> TargetUser
+
+Syslog
+| where ProcessName == "sudo"
+| where SyslogMessage has_any ("unknown user: #-1", "command not allowed", "user NOT in sudoers")
+| parse kind=relaxed SyslogMessage with TargetUser " : " ErrorDetails
+| project
+    TimeGenerated,
+    Computer,
+    TargetUser = trim(" ", TargetUser),
+    ErrorDetails,
+    SyslogMessage
