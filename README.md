@@ -1,6 +1,6 @@
-# Microsoft Sentinel – Linux Threat Detection Rules (KQL)
+# Microsoft Sentinel – Threat Detection Rules (KQL)
 
-This repository contains **Microsoft Sentinel (KQL – Kusto Query Language)** analytics rules for monitoring security events on Linux endpoints. All queries are built for the standard `Syslog` table ingested via the Azure Monitor Agent (AMA) or the legacy OMS Agent.
+This repository contains **Microsoft Sentinel (KQL – Kusto Query Language)** analytics rules for monitoring security events on endpoints. 
 
 ## Detection Rules
 
