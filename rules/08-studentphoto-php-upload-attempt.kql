@@ -1,0 +1,33 @@
+// Title: Unauthorized PHP Execution / Upload Attempts in studentphoto/
+// Description: Detects HTTP GET/POST requests attempting to access or execute PHP files within the restricted studentphoto/ upload directory.
+// MITRE ATT&CK: T1505.003 (Server Software Component: Web Shell)
+// Data Source: Syslog (Apache)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Adjust the inline ago(1h) filter below to ago(15m) when using a 15-minute lookup window to prevent duplicate alerts.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * IP (Address)                -> SrcIP
+//     * URL (Url)                   -> TargetPath
+
+Syslog
+| where TimeGenerated > ago(1h)
+| where Facility == "local6" or ProcessName has "apache"
+| where SyslogMessage matches regex @"(GET|POST) .*/studentphoto/[^ ]+\.(php|phtml|php3|php4|php5|php7|php8|phps)"
+| extend SrcIP = extract(@"^(\d+\.\d+\.\d+\.\d+)", 1, SyslogMessage)
+| extend StatusCode = toint(extract(@"HTTP/1\.[01]"" (\d{3})", 1, SyslogMessage))
+| extend TargetPath = extract(@"(GET|POST) ([^ ]+)", 2, SyslogMessage)
+| summarize
+    RequestCount = count(),
+    StatusCodes = make_set(StatusCode),
+    Paths = make_set(TargetPath, 10)
+    by SrcIP, Computer, bin(TimeGenerated, 5m)
+| project
+    TimeGenerated,
+    Computer,
+    SrcIP,
+    RequestCount,
+    StatusCodes,
+    Paths

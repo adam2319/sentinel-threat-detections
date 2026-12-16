@@ -1,0 +1,32 @@
+// Title: Unauthorized /phpmyadmin/ Access Attempts
+// Description: Monitors the Apache logs for repeated 403 Forbidden responses or unexpected successful (200/302) requests to the IP-restricted /phpmyadmin/ interface.
+// MITRE ATT&CK: T1552.001 (Unsecured Credentials: Credentials In Files)
+// Data Source: Syslog (Apache)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Adjust the inline ago(1h) filter below to ago(15m) when using a 15-minute lookup window to prevent duplicate alerts.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * IP (Address)                -> SrcIP
+
+Syslog
+| where TimeGenerated > ago(1h)
+| where Facility == "local6" or ProcessName has "apache"
+| where SyslogMessage has "/phpmyadmin/"
+| extend SrcIP = extract(@"^(\d+\.\d+\.\d+\.\d+)", 1, SyslogMessage)
+| extend StatusCode = toint(extract(@"HTTP/1\.[01]"" (\d{3})", 1, SyslogMessage))
+| summarize
+    TotalAttempts = count(),
+    ForbiddenCount = countif(StatusCode == 403),
+    SuccessCount = countif(StatusCode in (200, 302))
+    by SrcIP, Computer, bin(TimeGenerated, 10m)
+| where ForbiddenCount >= 3 or SuccessCount >= 1
+| project
+    TimeGenerated,
+    Computer,
+    SrcIP,
+    TotalAttempts,
+    ForbiddenCount,
+    SuccessCount

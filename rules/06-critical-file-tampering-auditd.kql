@@ -1,0 +1,28 @@
+// Title: Critical File Tampering & Permission Changes (/etc/shadow, /etc/crontab, backup.sh)
+// Description: Detects unauthorized modifications, ownership changes, or moves affecting /etc/shadow, /etc/crontab, or /root/backup.sh logged via auditd.
+// MITRE ATT&CK: T1098 (Account Manipulation), T1053.003 (Scheduled Task/Job: Cron)
+// Data Source: Syslog (auditd / audispd)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Adjust the inline ago(1h) filter below to ago(15m) when using a 15-minute lookup window to prevent duplicate alerts.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * Account (Name)              -> UserID
+//     * Process (CommandLine)       -> Comm
+
+Syslog
+| where TimeGenerated > ago(1h)
+| where ProcessName in ("audispd", "auditd") or SyslogMessage has "type=SYSCALL" or SyslogMessage has "shadow_changes"
+| where SyslogMessage has_any ("/etc/shadow", "/etc/crontab", "/root/backup.sh")
+| where SyslogMessage has_any ("key=\"shadow_changes\"", "chmod", "chown", "rename", "unlink", "openat")
+| extend UserID = extract(@"auid=(\d+)", 1, SyslogMessage)
+| extend Comm = extract(@"comm=""([^""]+)""", 1, SyslogMessage)
+| project
+    TimeGenerated,
+    Computer,
+    UserID,
+    Comm,
+    SyslogMessage
+| sort by TimeGenerated desc

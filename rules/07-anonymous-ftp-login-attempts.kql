@@ -1,0 +1,29 @@
+// Title: Anonymous FTP Login & Sensitive File Access Attempts (vsftpd)
+// Description: Alerts on any anonymous FTP login attempts, failed logins, or requests for sensitive files (e.g., note.txt) after disabling anonymous FTP access.
+// MITRE ATT&CK: T1078 (Valid Accounts), T1190 (Exploit Public-Facing Application)
+// Data Source: Syslog (vsftpd)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Adjust the inline ago(1h) filter below to ago(15m) when using a 15-minute lookup window to prevent duplicate alerts.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * IP (Address)                -> SrcIP
+
+Syslog
+| where TimeGenerated > ago(1h)
+| where ProcessName == "vsftpd" or SyslogMessage has "vsftpd"
+| where SyslogMessage has_any ("FAIL LOGIN", "anonymous", "ftp", "note.txt")
+| extend SrcIP = extract(@"(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)", 1, SyslogMessage)
+| summarize
+    Attempts = count(),
+    SampleEvents = make_set(SyslogMessage, 5)
+    by SrcIP, Computer, bin(TimeGenerated, 5m)
+| where Attempts >= 1
+| project
+    TimeGenerated,
+    Computer,
+    SrcIP,
+    Attempts,
+    SampleEvents

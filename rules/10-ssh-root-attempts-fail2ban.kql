@@ -1,0 +1,32 @@
+// Title: Root SSH Login Attempts & Fail2Ban Blocks
+// Description: Detects SSH authentication failures or refusals targeting the root account and automated IP bans enforced by fail2ban.
+// MITRE ATT&CK: T1110 (Brute Force), T1021.004 (Remote Services: SSH)
+// Data Source: Syslog (sshd, fail2ban)
+//
+// Recommended Analytics Rule Configuration:
+// - Query Scheduling: Run every 5 minutes | Lookup data from the last: 15 minutes
+//   (Note: Adjust the inline ago(1h) filter below to ago(15m) when using a 15-minute lookup window to prevent duplicate alerts.)
+// - Alert Threshold: Trigger alert if number of query results is greater than 0
+// - Entity Mapping:
+//     * Host (HostName / FullName) -> Computer
+//     * IP (Address)                -> SrcIP
+
+Syslog
+| where TimeGenerated > ago(1h)
+| where ProcessName in ("sshd", "fail2ban.actions") or SyslogMessage has_any ("fail2ban", "sshd")
+| where SyslogMessage has_any ("Failed password for root", "ROOT LOGIN REFUSED", "Ban ")
+| extend SrcIP = extract(@"(?:from |Ban )(\d+\.\d+\.\d+\.\d+)", 1, SyslogMessage)
+| where isnotempty(SrcIP)
+| summarize
+    RootFailures = countif(SyslogMessage has "Failed password for root" or SyslogMessage has "ROOT LOGIN REFUSED"),
+    Fail2BanBans = countif(SyslogMessage has "Ban "),
+    SampleLogs = make_set(SyslogMessage, 5)
+    by SrcIP, Computer, bin(TimeGenerated, 5m)
+| where RootFailures >= 3 or Fail2BanBans >= 1
+| project
+    TimeGenerated,
+    Computer,
+    SrcIP,
+    RootFailures,
+    Fail2BanBans,
+    SampleLogs
